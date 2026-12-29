@@ -146,7 +146,7 @@ def update_order_status(order_id: int, order_update: OrderUpdate, db: Session = 
     # Обновляем только статус (если он указан в запросе)
     if hasattr(order_update, 'status') and order_update.status is not None:
         new_status = str(order_update.status.value)
-        order.__dict__['status'] = new_status
+        order.status = new_status
     
     db.commit()
     db.refresh(order)
