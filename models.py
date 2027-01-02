@@ -18,6 +18,7 @@ class User(Base):
     # Relationships
     clients = relationship("Client", back_populates="owner", cascade="all, delete-orphan")
     orders = relationship("Order", back_populates="owner", cascade="all, delete-orphan")
+    tasks = relationship("Task", back_populates="user", cascade="all, delete-orphan")
 
 
 class Client(Base):
@@ -38,6 +39,7 @@ class Client(Base):
     # Relationships
     owner = relationship("User", back_populates="clients")
     orders = relationship("Order", back_populates="client", cascade="all, delete-orphan")
+    tasks = relationship("Task", back_populates="client", cascade="all, delete-orphan")
 
 
 class Order(Base):
@@ -54,3 +56,25 @@ class Order(Base):
     # Relationships
     client = relationship("Client", back_populates="orders")
     owner = relationship("User", back_populates="orders")
+    tasks = relationship("Task", back_populates="order", cascade="all, delete-orphan")
+
+
+class Task(Base):
+    __tablename__ = "tasks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    due_date = Column(DateTime, nullable=False)
+    priority = Column(String(20), nullable=False, default="medium")
+    status = Column(String(20), nullable=False, default="pending")
+    type = Column(String(20), nullable=False, default="task")
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=True)
+    order_id = Column(Integer, ForeignKey("orders.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    # Relationships
+    user = relationship("User", back_populates="tasks")
+    client = relationship("Client", back_populates="tasks")
+    order = relationship("Order", back_populates="tasks")

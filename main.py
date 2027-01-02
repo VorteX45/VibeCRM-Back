@@ -46,6 +46,7 @@ from routers.auth_router import router as auth_router
 from routers import users
 from routers.clients import router as clients_router
 from routers.orders import router  # Orders роутер без алиаса (используется как есть)
+from routers.tasks import router as tasks_router
 from routers.stats_router import router as stats_router
 
 # Include router paths - explicitly set prefixes to avoid conflicts
@@ -54,6 +55,7 @@ app.include_router(users.router, prefix="/api/v1/users", tags=["Users"])
 app.include_router(clients_router, prefix="/api/v1/clients", tags=["Clients"])
 # Orders router - include with prefix for consistency
 app.include_router(router, prefix="/api/v1/orders", tags=["Orders"])
+app.include_router(tasks_router, prefix="/api/v1/tasks", tags=["Tasks"])
 app.include_router(stats_router, prefix="/api/v1/stats", tags=["Statistics"])
 
 

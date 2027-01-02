@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from typing import List, Annotated
+from typing import List, Annotated, Optional
 from datetime import datetime
 
 from database import get_db
 from auth import get_current_user as auth_get_current_user
-from models import User, Order
-from schemas import WeeklySalesItem, MonthlySalesItem, DailySalesItem
+from models import User, Order, Client
+from schemas import WeeklySalesItem, MonthlySalesItem, DailySalesItem, KpiSummary
 
 
 def get_week_key(created_at: str) -> str:
@@ -232,3 +232,99 @@ def get_monthly_sales(
         result.append(item)
     
     return result
+
+
+def get_period_range(period: str):
+    """Получает (start, end) периода по формату YYYY-MM (end — первый день следующего месяца)"""
+    year, month = map(int, period.split("-"))
+    start = datetime(year, month, 1)
+    if month < 12:
+        end = datetime(year, month + 1, 1)
+    else:
+        end = datetime(year + 1, 1, 1)
+    return start, end
+
+
+@router.get("/kpi", response_model=KpiSummary)
+def get_kpi_summary(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(auth_get_current_user),
+    period: Optional[str] = None
+):
+    """
+    Получает сводные KPI за выбранный период (по умолчанию — текущий месяц)
+    со сравнением с предыдущим периодом.
+
+    Для менеджера — только его заказы и клиенты, для админа и руководителя — все.
+    Конверсия воронки считается как % заказов со статусом completed среди всех созданных в периоде.
+    """
+    if period is None:
+        now = datetime.utcnow()
+        period = f"{now.year}-{now.month:02d}"
+
+    parts = period.split("-")
+    try:
+        year, month = map(int, parts)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="Неверный формат периода: ожидается YYYY-MM")
+
+    start, end = get_period_range(period)
+
+    # Прошлый период
+    prev_month = month - 1
+    if prev_month == 0:
+        prev_period = f"{year - 1}-12"
+    else:
+        prev_period = f"{year}-{prev_month:02d}"
+    prev_start, prev_end = get_period_range(prev_period)
+
+    # Определяем фильтр по owner_id в зависимости от роли пользователя
+    if current_user.role in ("admin", "supervisor"):
+        completed_orders = db.query(Order).filter(
+            Order.status == "completed"
+        ).all()
+        all_orders = db.query(Order).all()
+        clients = db.query(Client).all()
+    else:  # manager — только свои заказы и клиенты
+        completed_orders = db.query(Order).filter(
+            Order.status == "completed",
+            Order.owner_id == current_user.id
+        ).all()
+        all_orders = db.query(Order).filter(
+            Order.owner_id == current_user.id
+        ).all()
+        clients = db.query(Client).filter(
+            Client.owner_id == current_user.id
+        ).all()
+
+    # Закрытые сделки за текущий и предыдущий периоды
+    cur_completed = [o for o in completed_orders if start <= o.created_at < end]
+    prev_completed = [o for o in completed_orders if prev_start <= o.created_at < prev_end]
+
+    total_revenue = round(sum(o.amount for o in cur_completed), 2)
+    prev_revenue = round(sum(o.amount for o in prev_completed), 2)
+
+    closed_orders_count = len(cur_completed)
+    avg_check = round(total_revenue / closed_orders_count, 2) if closed_orders_count else 0.0
+
+    # Конверсия воронки: закрытые / все созданные в периоде
+    cur_all_count = sum(1 for o in all_orders if start <= o.created_at < end)
+    funnel_conversion_pct = round(100 * len(cur_completed) / cur_all_count, 2) if cur_all_count else 0.0
+
+    # Новые клиенты за период (по дате создания)
+    new_clients_count = sum(1 for c in clients if start <= c.created_at < end)
+
+    revenue_growth_pct = None
+    if prev_revenue > 0:
+        revenue_growth_pct = round((total_revenue - prev_revenue) / prev_revenue * 100, 2)
+
+    return KpiSummary(
+        period=period,
+        total_revenue=total_revenue,
+        prev_revenue=prev_revenue,
+        revenue_growth_pct=revenue_growth_pct,
+        closed_orders_count=closed_orders_count,
+        avg_check=avg_check,
+        funnel_conversion_pct=funnel_conversion_pct,
+        new_clients_count=new_clients_count
+    )

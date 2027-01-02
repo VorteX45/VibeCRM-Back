@@ -197,6 +197,7 @@ def reset_password(user_id: int, reset_data: ResetPasswordRequest, current_user:
         )
 
     target_user.password_hash = hash_password(reset_data.password)
+    target_user.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(target_user)
     return target_user
